@@ -205,6 +205,11 @@ function sheetHTML(p, mode) {
     }
     if (L.t === 'sec') { html += `<div class="sec" id="${L.id}">${esc(L.s)}</div>`; lastBlank = true; continue; }
     lastBlank = false;
+    if (mode === 'chords' && L.t === 'chord') {
+      const txt = L.s.trim().replace(/\s+/g, '  ');
+      html += `<div class="ln chord">${esc(txt)}</div>`;
+      continue;
+    }
     if (mode === 'lyrics' && L.t === 'lyr') {
       const txt = L.s.replace(/\[([^\]]+)\]/g, (m, c) => isChordToken(c.trim()) ? '' : m).trim().replace(/\s{2,}/g, ' ');
       html += `<div class="ln lyr">${esc(txt)}</div>`;

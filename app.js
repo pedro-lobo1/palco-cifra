@@ -604,7 +604,11 @@ function settingsHTML() {
 
 function mergeBackup(d) {
   if (!d || !Array.isArray(d.songs)) throw new Error('formato');
-  for (const s of d.songs) { const i = S.songs.findIndex(x => String(x.id) === String(s.id)); if (i >= 0) S.songs[i] = s; else S.songs.push(s); }
+  for (const s of d.songs) {
+    const i = S.songs.findIndex(x => String(x.id) === String(s.id) || sameSong(x, s));
+    if (i >= 0) S.songs[i] = { ...s, id: isSupaId(S.songs[i].id) ? S.songs[i].id : s.id };
+    else S.songs.push(s);
+  }
   for (const l of d.setlists || []) { const i = S.setlists.findIndex(x => String(x.id) === String(l.id)); if (i >= 0) S.setlists[i] = l; else S.setlists.push(l); }
   save();
   supaLoad(false);
@@ -613,15 +617,18 @@ function mergeBackup(d) {
 function menuHTML() {
   return `<h3>Menu</h3>
     <button class="btn wide primary" data-a="supaSync">🔄 Sincronizar com Supabase</button>
+    <button class="btn wide" data-a="supaTrash">♻️ Lixeira (Recuperar do Supabase)</button>
     <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
     <button class="btn wide" data-a="export">⬇️ Exportar backup (arquivo .json)</button>
     <button class="btn wide" data-a="import">⬆️ Importar backup (arquivo .json)</button>
-    <p class="hint">As cifras são sincronizadas com o Supabase e salvas offline no aparelho. Use o arquivo .json se quiser guardar uma cópia extra de segurança.</p>
+    <p class="hint">As cifras são sincronizadas com o Supabase e salvas offline no aparelho. Excluir no app move apenas para a lixeira do Supabase.</p>
     <button class="btn wide ghost" data-a="closeSheet">Fechar</button>`;
 }
 
 /* ---------- Sincronização com Supabase (tabela "Cifras") ---------- */
 const isSupaId = id => /^\d+$/.test(String(id || ''));
+const sameSong = (a, b) => nz(a.title ?? a.titulo).trim() === nz(b.title ?? b.titulo).trim() && nz(a.artist ?? a.artista).trim() === nz(b.artist ?? b.artista).trim();
+let supaHasTrash = false;
 const toSupaRow = s => ({
   titulo: s.title || '',
   artista: s.artist || '',
@@ -642,23 +649,35 @@ const fromSupaRow = r => ({
   content: r.conteudo || ''
 });
 
+function remapSongId(s, oldId, newId) {
+  s.id = String(newId);
+  const seen = new Set();
+  S.songs = S.songs.filter(x => { const k = String(x.id); if (seen.has(k)) return false; seen.add(k); return true; });
+  S.setlists.forEach(l => { l.songs = l.songs.map(x => String(x) === String(oldId) ? s.id : x); });
+  if (view.list) view.list = view.list.map(x => String(x) === String(oldId) ? s.id : x);
+  save();
+  if (view.name === 'home') render();
+}
+
 async function supaLoad(manual) {
   if (!db) { if (manual) toast('Supabase não conectado'); return; }
   if (manual) toast('Sincronizando…');
   try {
-    const { data, error } = await db.from('Cifras').select('id,titulo,artista,tom,bpm,notes,transpose,conteudo').order('titulo', { ascending: true });
+    const { data, error } = await db.from('Cifras').select('*').order('titulo', { ascending: true });
     if (error || !Array.isArray(data)) { if (manual) toast('Erro ao acessar Supabase'); return; }
-    const remote = data.map(fromSupaRow);
-    const localOnly = S.songs.filter(s => !isSupaId(s.id) && !(s.title === 'Música de Exemplo' && s.artist === 'Palco'));
+    if (data.length && 'excluida' in data[0]) supaHasTrash = true;
+    const remote = [];
+    for (const r of data) {
+      if (!r.excluida && !remote.some(x => sameSong(x, r))) remote.push(fromSupaRow(r));
+    }
+    const localOnly = S.songs.filter(s => !isSupaId(s.id) && !(s.title === 'Música de Exemplo' && s.artist === 'Palco') && !data.some(r => sameSong(r, s)));
     S.songs = [...remote, ...localOnly];
     save();
     if (view.name === 'home') render();
     let sent = 0;
     for (const s of localOnly) {
-      if (!remote.some(r => nz(r.title) === nz(s.title) && nz(r.artist) === nz(s.artist))) {
-        await supaSave(s);
-        sent++;
-      }
+      await supaSave(s);
+      sent++;
     }
     if (manual) { toast(`Supabase ✓ (${S.songs.length} cifras${sent ? `, ${sent} enviada(s)` : ''})`); closeSheet(); }
   } catch (e) { if (manual) toast('Sem conexão com o Supabase'); }
@@ -667,17 +686,20 @@ async function supaLoad(manual) {
 async function supaSave(s) {
   if (!db || !s) return;
   try {
+    const row = toSupaRow(s);
+    if (supaHasTrash) row.excluida = false;
     if (isSupaId(s.id)) {
-      await db.from('Cifras').update(toSupaRow(s)).eq('id', Number(s.id));
+      await db.from('Cifras').update(row).eq('id', Number(s.id));
     } else {
       const oldId = s.id;
-      const { data, error } = await db.from('Cifras').insert(toSupaRow(s)).select('id').single();
-      if (!error && data?.id != null) {
-        s.id = String(data.id);
-        S.setlists.forEach(l => { l.songs = l.songs.map(x => x === oldId ? s.id : x); });
-        if (view.list) view.list = view.list.map(x => x === oldId ? s.id : x);
-        save();
-        if (view.name === 'home') render();
+      const { data: all } = await db.from('Cifras').select('id,titulo,artista');
+      const dup = (all || []).find(r => sameSong(r, s));
+      if (dup) {
+        const { error } = await db.from('Cifras').update(row).eq('id', dup.id);
+        if (!error) remapSongId(s, oldId, dup.id);
+      } else {
+        const { data, error } = await db.from('Cifras').insert(row).select('id').single();
+        if (!error && data?.id != null) remapSongId(s, oldId, data.id);
       }
     }
   } catch (e) { /* offline */ }
@@ -685,7 +707,62 @@ async function supaSave(s) {
 
 async function supaDelete(id) {
   if (!db || !isSupaId(id)) return;
-  try { await db.from('Cifras').delete().eq('id', Number(id)); } catch (e) { /* offline */ }
+  try {
+    const { error } = await db.from('Cifras').update({ excluida: true }).eq('id', Number(id));
+    if (error) toast('Rode o SQL da lixeira no Supabase para arquivar na nuvem');
+  } catch (e) { /* offline */ }
+}
+
+async function openSupaTrash() {
+  if (!db) { toast('Supabase não conectado'); return; }
+  toast('Buscando lixeira…');
+  try {
+    const { data, error } = await db.from('Cifras').select('id,titulo,artista,tom').eq('excluida', true).order('titulo', { ascending: true });
+    if (error) { toast('Rode o SQL da coluna "excluida" no Supabase primeiro'); return; }
+    supaHasTrash = true;
+    if (!data || !data.length) {
+      openSheet(`<h3>♻️ Lixeira do Supabase</h3>
+        <p class="empty">Nenhuma música excluída.</p>
+        <button class="btn wide ghost" data-a="closeSheet">Fechar</button>`);
+      return;
+    }
+    openSheet(`<h3>♻️ Lixeira do Supabase</h3>
+      <p class="hint">Toque em uma música para restaurar para o app:</p>
+      ${data.map(r => `<button class="jrow" data-a="supaRestore" data-id="${r.id}">
+        <span class="grow"><b>${esc(r.titulo)}</b><small>${esc(r.artista || '')}</small></span>
+        <span class="key">${esc(r.tom || '')}</span>
+        <span>♻️</span>
+      </button>`).join('')}
+      <button class="btn wide primary" style="margin-top:10px" data-a="supaRestoreAll">♻️ Restaurar todas (${data.length})</button>
+      <button class="btn wide ghost" data-a="closeSheet">Fechar</button>`);
+  } catch (e) { toast('Sem conexão com o Supabase'); }
+}
+
+async function supaRestore(id) {
+  if (!db || !isSupaId(id)) return;
+  try {
+    const { data: row } = await db.from('Cifras').select('id,titulo,artista').eq('id', Number(id)).single();
+    if (row && S.songs.some(x => sameSong(x, row))) {
+      toast('Essa música já está no app');
+      return;
+    }
+    const { error } = await db.from('Cifras').update({ excluida: false }).eq('id', Number(id));
+    if (error) { toast('Erro ao restaurar'); return; }
+    await supaLoad(false);
+    toast('Música restaurada ✓');
+    openSupaTrash();
+  } catch (e) { toast('Sem conexão com o Supabase'); }
+}
+
+async function supaRestoreAll() {
+  if (!db) return;
+  try {
+    const { error } = await db.from('Cifras').update({ excluida: false }).eq('excluida', true);
+    if (error) { toast('Erro ao restaurar'); return; }
+    await supaLoad(false);
+    toast('Todas restauradas ✓');
+    closeSheet();
+  } catch (e) { toast('Sem conexão com o Supabase'); }
 }
 
 /* ---------- Ações (cliques) ---------- */
@@ -693,6 +770,9 @@ const actions = {
   tab: d => { S.tab = d.v; save(); render(); },
   menu: () => openSheet(menuHTML()),
   supaSync: () => supaLoad(true),
+  supaTrash: () => openSupaTrash(),
+  supaRestore: d => supaRestore(d.id),
+  supaRestoreAll: () => supaRestoreAll(),
   closeSheet: () => closeSheet(),
   back: () => back(),
   hideIos: () => { localStorage.setItem('palco.hideIos', '1'); render(); },
@@ -721,21 +801,24 @@ const actions = {
     const f = id => document.getElementById(id).value;
     const title = f('f-title').trim();
     if (!title) return toast('Dê um nome à música');
+    const artist = f('f-artist').trim();
     const content = f('f-content');
     let key = f('f-key').trim();
     if (!key) { const m = content.match(/Tom:\s*([A-G][#b]?m?)/); if (m) key = m[1]; }
     let s = byId(view.id);
+    const dup = !s ? S.songs.find(x => sameSong(x, { title, artist })) : null;
+    if (dup) s = dup;
     if (!s) { s = { id: uid(), transpose: 0 }; S.songs.push(s); }
-    Object.assign(s, { title, artist: f('f-artist').trim(), key, bpm: f('f-bpm').trim(), notes: f('f-notes').trim(), content });
-    save(); toast('Salvo ✓'); back();
+    Object.assign(s, { title, artist, key, bpm: f('f-bpm').trim(), notes: f('f-notes').trim(), content });
+    save(); toast(dup ? 'Música atualizada ✓' : 'Salvo ✓'); back();
     supaSave(s);
   },
   delSong: d => {
     const s = byId(d.id);
-    if (!s || !confirm(`Excluir "${s.title}"?`)) return;
-    S.songs = S.songs.filter(x => x.id !== d.id);
-    S.setlists.forEach(l => { l.songs = l.songs.filter(id => id !== d.id); });
-    save(); toast('Excluída'); back();
+    if (!s || !confirm(`Remover "${s.title}" do app? (Ela continua salva na lixeira do Supabase)`)) return;
+    S.songs = S.songs.filter(x => String(x.id) !== String(d.id));
+    S.setlists.forEach(l => { l.songs = l.songs.filter(id => String(id) !== String(d.id)); });
+    save(); toast('Movida para a lixeira'); back();
     supaDelete(d.id);
   },
 

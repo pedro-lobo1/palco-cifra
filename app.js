@@ -243,7 +243,13 @@ window.addEventListener('popstate', () => {
   leave();
   render();
 });
-function leave() { stopScroll(); if (view.name !== 'stage') wake(false); }
+function leave() {
+  stopScroll();
+  if (view.name !== 'stage') {
+    wake(false);
+    if (S.prefs.mode === 'chords') { S.prefs.mode = 'full'; save(); }
+  }
+}
 function render() {
   const fn = { home: renderHome, editSong: renderEditSong, editSet: renderEditSet, pick: renderPick, stage: renderStage }[view.name];
   (fn || renderHome)();

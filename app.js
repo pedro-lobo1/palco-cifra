@@ -297,11 +297,34 @@ function iosHint() {
 }
 
 /* ---------- Tela inicial ---------- */
+const lyrCache = new WeakMap();
+function lyricsNorm(s) {
+  const raw = String(s?.content || '');
+  const hit = lyrCache.get(s);
+  if (hit && hit.raw === raw) return hit.txt;
+  const lines = raw.replace(/\r/g, '').split('\n');
+  const kept = [];
+  for (const l of lines) {
+    const t = l.trim();
+    if (!t || TAB_RE.test(l) || (/^\[[^\]]+\]$/.test(t) && !isChordToken(t.slice(1, -1))) || isChordLine(l)) continue;
+    kept.push(t.replace(/\[([^\]]+)\]/g, (m, c) => isChordToken(c.trim()) ? '' : m).replace(/_+/g, ''));
+  }
+  const txt = nz(kept.join(' ')).replace(/\s+/g, ' ').trim();
+  lyrCache.set(s, { raw, txt });
+  return txt;
+}
 function filteredSongs(q) {
-  const k = nz(q);
+  const k = nz(q).replace(/\s+/g, ' ').trim();
+  if (!k) return [...S.songs].sort((a, b) => String(a.title).localeCompare(String(b.title), 'pt'));
   return S.songs
-    .filter(s => !k || nz(s.title).includes(k) || nz(s.artist).includes(k))
-    .sort((a, b) => String(a.title).localeCompare(String(b.title), 'pt'));
+    .map(s => {
+      const hitMeta = nz(s.title).includes(k) || nz(s.artist).includes(k);
+      const hitLyr = !hitMeta && lyricsNorm(s).includes(k);
+      return (hitMeta || hitLyr) ? { s, r: hitMeta ? 0 : 1 } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.r - b.r || String(a.s.title).localeCompare(String(b.s.title), 'pt'))
+    .map(x => x.s);
 }
 function renderHome() {
   const tab = S.tab === 'sets' ? 'sets' : 'songs';
@@ -311,7 +334,7 @@ function renderHome() {
     <button class="${tab === 'songs' ? 'on' : ''}" data-a="tab" data-v="songs">Músicas (${S.songs.length})</button>
     <button class="${tab === 'sets' ? 'on' : ''}" data-a="tab" data-v="sets">Repertórios (${S.setlists.length})</button>
   </nav>
-  ${tab === 'songs' ? `<div class="search"><input id="q" type="search" placeholder="🔎 Buscar música ou artista" value="${esc(view.q || '')}"></div>` : ''}
+  ${tab === 'songs' ? `<div class="search"><input id="q" type="search" placeholder="🔎 Buscar música, artista ou letra" value="${esc(view.q || '')}"></div>` : ''}
   ${iosHint()}
   <main class="list" id="hlist"></main>
   <button class="fab" data-a="${tab === 'songs' ? 'newSong' : 'newSet'}" aria-label="Adicionar">+</button>`;
@@ -468,7 +491,7 @@ function renderPick() {
   if (!s) { back(); return; }
   $app.innerHTML = `
   <header class="top"><button class="icon" data-a="back" aria-label="Voltar">←</button><h1>Adicionar músicas</h1></header>
-  <div class="search" style="padding-top:10px"><input id="q" type="search" placeholder="🔎 Buscar" value="${esc(view.q)}"></div>
+  <div class="search" style="padding-top:10px"><input id="q" type="search" placeholder="🔎 Buscar música, artista ou letra" value="${esc(view.q)}"></div>
   <main class="list" id="plist"></main>
   <div class="bottom-bar"><button class="btn primary" data-a="addPicked">Adicionar (<span id="pc">0</span>)</button></div>`;
   view.draw = () => {

@@ -1,5 +1,5 @@
 ﻿// Service worker: deixa o app funcionando 100% offline
-const CACHE = 'palco-v22';
+const CACHE = 'palco-v23';
 const FILES = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -10,14 +10,18 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
 });
-// Responde do cache na hora e atualiza em segundo plano quando houver internet
+// Busca sempre a versão mais nova na rede e usa o cache quando estiver offline
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
   e.respondWith(
     caches.open(CACHE).then(async c => {
-      const hit = await c.match(e.request, { ignoreSearch: true });
-      const net = fetch(e.request).then(r => { if (r && r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
-      return hit || net;
+      try {
+        const net = await fetch(e.request, { cache: 'no-cache' });
+        if (net && net.ok) c.put(e.request, net.clone());
+        return net;
+      } catch (err) {
+        return await c.match(e.request, { ignoreSearch: true });
+      }
     })
   );
 });

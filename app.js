@@ -289,7 +289,7 @@ function iosHint() {
   if (!ios || standalone || localStorage.getItem('palco.hideIos')) return '';
   const box = 'margin:0 12px 10px;padding:12px;border-radius:12px;background:#14213f;border:1px solid #2f6bff;font-size:14px;line-height:1.5';
   if (location.protocol === 'file:')
-    return `<div style="${box}">⚠️ No iPhone o app não instala abrindo o arquivo. Abra pelo <b>link https</b> publicado (ex.: Netlify) no Safari.</div>`;
+    return `<div style="${box}">⚠️ No iPhone o app não instala abrindo o arquivo. Abra pelo <b>link https</b> publicado (ex.: GitHub Pages) no Safari.</div>`;
   if (/CriOS|FxiOS|EdgiOS|Instagram|FBAN|FBAV|WhatsApp|Line\//.test(ua))
     return `<div style="${box}">📲 Para instalar, abra este link no <b>Safari</b> (toque em ⋯ → "Abrir no Safari").</div>`;
   return `<div style="${box}">📲 <b>Instalar no iPhone:</b> toque em <b>Compartilhar ⬆️</b> na barra do Safari → role para baixo → <b>"Adicionar à Tela de Início"</b>.

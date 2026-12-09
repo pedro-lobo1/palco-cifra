@@ -422,6 +422,7 @@ function renderEditSong() {
   <header class="top">
     <button class="icon" data-a="back" aria-label="Voltar">←</button>
     <h1>${view.id ? 'Editar música' : 'Nova música'}</h1>
+    ${view.id && isSupaId(view.id) ? `<button class="icon" data-a="supaHist" data-id="${view.id}" aria-label="Histórico de versões">🕒</button>` : ''}
     ${view.id ? `<button class="icon danger" data-a="delSong" data-id="${view.id}" aria-label="Excluir">🗑</button>` : ''}
   </header>
   <main class="form">
@@ -799,6 +800,68 @@ async function supaRestoreAll() {
   } catch (e) { toast('Sem conexão com o Supabase'); }
 }
 
+let supaHistList = [];
+async function openSupaHistory(id) {
+  if (!db || !isSupaId(id)) return;
+  toast('Buscando histórico…');
+  try {
+    const { data, error } = await db.from('Cifras_Historico')
+      .select('id,cifra_id,saved_at,titulo,artista,tom,bpm,notes,conteudo')
+      .eq('cifra_id', Number(id))
+      .order('saved_at', { ascending: false })
+      .limit(30);
+    if (error) { toast('Rode o SQL do histórico no Supabase primeiro'); return; }
+    supaHistList = data || [];
+    if (!supaHistList.length) {
+      openSheet(`<h3>🕒 Histórico de versões</h3>
+        <p class="empty">Nenhuma versão anterior ainda.<br>As versões são gravadas automaticamente ao editar e salvar.</p>
+        <button class="btn wide ghost" data-a="closeSheet">Fechar</button>`);
+      return;
+    }
+    openSheet(`<h3>🕒 Histórico de versões</h3>
+      <p class="hint">Toque em uma versão para visualizar ou restaurar:</p>
+      ${supaHistList.map((r, i) => `<button class="jrow" data-a="supaHistView" data-i="${i}">
+        <span class="grow"><b>${esc(new Date(r.saved_at).toLocaleString('pt-BR'))}</b><small>${esc(r.titulo || '')}${r.artista ? ' · ' + esc(r.artista) : ''}</small></span>
+        <span class="key">${esc(r.tom || '')}</span>
+        <span>👁️</span>
+      </button>`).join('')}
+      <button class="btn wide ghost" data-a="closeSheet">Fechar</button>`);
+  } catch (e) { toast('Sem conexão com o Supabase'); }
+}
+
+function viewSupaVersion(i) {
+  const v = supaHistList[+i];
+  if (!v) return;
+  const meta = [v.artista, v.tom ? 'Tom ' + v.tom : '', v.bpm ? v.bpm + ' bpm' : ''].filter(Boolean).join(' · ');
+  openSheet(`<h3>🕒 ${esc(new Date(v.saved_at).toLocaleString('pt-BR'))}</h3>
+    <p class="hint"><b>${esc(v.titulo || '')}</b>${meta ? ' — ' + esc(meta) : ''}</p>
+    ${v.notes ? `<div class="notes">📝 ${esc(v.notes)}</div>` : ''}
+    <pre style="max-height:42vh;overflow:auto;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;font-family:var(--mono);font-size:12px;white-space:pre-wrap;margin:8px 0">${esc(v.conteudo || '')}</pre>
+    <button class="btn wide primary" data-a="supaHistRestore" data-i="${i}">♻️ Restaurar esta versão</button>
+    <button class="btn wide" style="margin-top:8px" data-a="supaHist" data-id="${v.cifra_id}">← Voltar ao histórico</button>
+    <button class="btn wide ghost" data-a="closeSheet">Fechar</button>`);
+}
+
+async function restoreSupaVersion(i) {
+  const v = supaHistList[+i];
+  const s = v ? byId(v.cifra_id) : null;
+  if (!v || !s) return;
+  if (!confirm('Restaurar esta versão? (A versão atual continuará salva no histórico)')) return;
+  Object.assign(s, {
+    title: v.titulo || '',
+    artist: v.artista || '',
+    key: v.tom || '',
+    bpm: v.bpm || '',
+    notes: v.notes || '',
+    content: v.conteudo || ''
+  });
+  save();
+  await supaSave(s);
+  toast('Versão restaurada ✓');
+  closeSheet();
+  render();
+}
+
 /* ---------- Ações (cliques) ---------- */
 const actions = {
   tab: d => { S.tab = d.v; save(); render(); },
@@ -807,6 +870,9 @@ const actions = {
   supaTrash: () => openSupaTrash(),
   supaRestore: d => supaRestore(d.id),
   supaRestoreAll: () => supaRestoreAll(),
+  supaHist: d => openSupaHistory(d.id),
+  supaHistView: d => viewSupaVersion(d.i),
+  supaHistRestore: d => restoreSupaVersion(d.i),
   closeSheet: () => closeSheet(),
   back: () => back(),
   hideIos: () => { localStorage.setItem('palco.hideIos', '1'); render(); },

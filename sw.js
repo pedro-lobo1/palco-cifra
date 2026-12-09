@@ -1,5 +1,5 @@
 ﻿// Service worker: deixa o app funcionando 100% offline
-const CACHE = 'palco-v23';
+const CACHE = 'palco-v24';
 const FILES = ['./', './index.html', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

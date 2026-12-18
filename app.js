@@ -656,9 +656,12 @@ function bookmarkletCode() {
     const tx = s => (q(s)?.innerText || '').trim();
     const clean = t => String(t || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\u00a0/g, ' ');
     let titulo = clean(tx('h1.t1,h1')).replace(/\s*\(?\s*cifra\s+verificada\s*\)?/gi, '').replace(/\s+/g, ' ').trim();
-    let artista = clean(tx('h2.t3 a,h2.t3,h1 + a,h1 + div a,.g-1 h2 a,h2 a,h2')).replace(/\s+/g, ' ').trim();
+    const slug = location.pathname.split('/').filter(Boolean)[0] || '';
+    const artEl = (slug && [...document.querySelectorAll(`a[href="/${slug}/"],a[href$="/${slug}/"]`)].find(e => clean(e.innerText).trim()))
+      || [...document.querySelectorAll('h2.t3 a,h2.t3,h1~a,h1~div a,h2 a,h2')].find(e => { const t = clean(e.innerText).trim(); return t && t !== titulo; });
+    let artista = clean(artEl?.innerText || '').replace(/\s+/g, ' ').trim();
     if (!artista || artista === titulo) {
-      const m = document.title.match(/^.+?\s+-\s+(.+?)\s+-\s+Cifra Club/i);
+      const m = document.title.match(/^.+?\s+[-–|]\s+(.+?)\s+[-–|]\s+Cifra Club/i);
       if (m) artista = m[1].trim();
     }
     let tom = clean(tx('#cifra_tom a,#cifra_tom')).replace(/^Tom:\s*/i, '').replace(/\s*\(.*$/, '').trim();

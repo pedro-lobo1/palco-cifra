@@ -649,10 +649,49 @@ function mergeBackup(d) {
   supaLoad(false);
 }
 
+function bookmarkletCode() {
+  const appUrl = location.origin + location.pathname;
+  const fn = async (U, K, A) => {
+    const q = s => document.querySelector(s);
+    const tx = s => (q(s)?.innerText || '').trim();
+    const titulo = tx('h1.t1,h1');
+    const artista = tx('h2.t3 a,h2.t3,.g-1 h2 a,h2 a');
+    const tom = tx('#cifra_tom a,#cifra_tom').replace(/^Tom:\s*/i, '').replace(/\s*\(.*$/, '');
+    const conteudo = (q('.cifra_cnt pre,pre')?.innerText || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+    if (!titulo || !conteudo) { alert('Abra uma cifra primeiro!'); return; }
+    const nz = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const msg = m => {
+      const d = document.createElement('div');
+      d.textContent = m;
+      d.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:999999;background:#16a34a;color:#fff;padding:12px 20px;border-radius:999px;font:700 15px system-ui;box-shadow:0 4px 16px #0006';
+      document.body.appendChild(d);
+      setTimeout(() => d.remove(), 2600);
+    };
+    try {
+      const H = { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' };
+      const all = await (await fetch(U + '/rest/v1/Cifras?select=id,titulo,artista', { headers: H })).json();
+      const dup = (Array.isArray(all) ? all : []).find(r => nz(r.titulo) === nz(titulo) && nz(r.artista) === nz(artista));
+      const body = JSON.stringify({ titulo, artista, tom, bpm: '', notes: '', transpose: 0, conteudo, excluida: false });
+      const r = dup
+        ? await fetch(U + '/rest/v1/Cifras?id=eq.' + dup.id, { method: 'PATCH', headers: H, body })
+        : await fetch(U + '/rest/v1/Cifras', { method: 'POST', headers: H, body });
+      if (!r.ok) throw new Error(r.status);
+      msg((dup ? 'Atualizado' : 'Salvo') + ' no Palco Cifra ✓');
+    } catch (e) {
+      window.open(A + '#import=' + encodeURIComponent(JSON.stringify({ titulo, artista, tom, conteudo })), '_blank');
+    }
+  };
+  return 'javascript:(' + fn.toString() + ')(' + JSON.stringify(SUPABASE_URL) + ',' + JSON.stringify(SUPABASE_ANON_KEY) + ',' + JSON.stringify(appUrl) + ')';
+}
+
 function menuHTML() {
   return `<h3>Menu</h3>
     <button class="btn wide primary" data-a="supaSync">🔄 Sincronizar com Supabase</button>
     <button class="btn wide" data-a="supaTrash">♻️ Lixeira (Recuperar do Supabase)</button>
+    <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+    <div class="hint" style="margin-bottom:6px"><b>Atalho 1-clique no Cifra Club:</b> arraste o botão abaixo para a barra de favoritos (<code>Ctrl+Shift+B</code>):</div>
+    <a class="btn wide primary" style="display:block;text-align:center;text-decoration:none" href="${esc(bookmarkletCode())}" onclick="toast('Arraste este botão para a barra de favoritos');return false">🎸 Enviar pro Palco</a>
+    <button class="btn wide" data-a="copyBookmarklet">📋 Copiar código do favorito</button>
     <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
     <button class="btn wide" data-a="export">⬇️ Exportar backup (arquivo .json)</button>
     <button class="btn wide" data-a="import">⬆️ Importar backup (arquivo .json)</button>
@@ -866,6 +905,10 @@ async function restoreSupaVersion(i) {
 const actions = {
   tab: d => { S.tab = d.v; save(); render(); },
   menu: () => openSheet(menuHTML()),
+  copyBookmarklet: async () => {
+    try { await navigator.clipboard.writeText(bookmarkletCode()); toast('Código copiado ✓ Crie um favorito e cole na URL'); }
+    catch (e) { toast('Arraste o botão azul para a barra de favoritos'); }
+  },
   supaSync: () => supaLoad(true),
   supaTrash: () => openSupaTrash(),
   supaRestore: d => supaRestore(d.id),
@@ -1049,9 +1092,24 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
 });
 
+function handleHashImport() {
+  if (!location.hash.startsWith('#import=')) return;
+  try {
+    const d = JSON.parse(decodeURIComponent(location.hash.slice(8)));
+    history.replaceState(null, '', location.pathname + location.search);
+    if (!d || !d.titulo || !d.conteudo) return;
+    let s = S.songs.find(x => sameSong(x, { title: d.titulo, artist: d.artista }));
+    if (!s) { s = { id: uid(), transpose: 0 }; S.songs.push(s); }
+    Object.assign(s, { title: d.titulo, artist: d.artista || '', key: d.tom || '', bpm: '', notes: '', content: d.conteudo });
+    save(); render(); supaSave(s);
+    toast('Salvo no Palco Cifra ✓');
+  } catch (e) { /* ignora */ }
+}
+
 /* ---------- Início ---------- */
 history.replaceState({ d: 0 }, '');
 render();
+handleHashImport();
 supaLoad();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

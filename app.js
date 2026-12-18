@@ -654,10 +654,26 @@ function bookmarkletCode() {
   const fn = async (U, K, A) => {
     const q = s => document.querySelector(s);
     const tx = s => (q(s)?.innerText || '').trim();
-    const titulo = tx('h1.t1,h1');
-    const artista = tx('h2.t3 a,h2.t3,.g-1 h2 a,h2 a');
-    const tom = tx('#cifra_tom a,#cifra_tom').replace(/^Tom:\s*/i, '').replace(/\s*\(.*$/, '');
-    const conteudo = (q('.cifra_cnt pre,pre')?.innerText || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
+    const clean = t => String(t || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\u00a0/g, ' ');
+    let titulo = clean(tx('h1.t1,h1')).replace(/\s*\(?\s*cifra\s+verificada\s*\)?/gi, '').replace(/\s+/g, ' ').trim();
+    let artista = clean(tx('h2.t3 a,h2.t3,h1 + a,h1 + div a,.g-1 h2 a,h2 a,h2')).replace(/\s+/g, ' ').trim();
+    if (!artista || artista === titulo) {
+      const m = document.title.match(/^.+?\s+-\s+(.+?)\s+-\s+Cifra Club/i);
+      if (m) artista = m[1].trim();
+    }
+    let tom = clean(tx('#cifra_tom a,#cifra_tom')).replace(/^Tom:\s*/i, '').replace(/\s*\(.*$/, '').trim();
+    if (!tom) {
+      const el = [...document.querySelectorAll('span,a,button,div,p')].find(e => /^Tom:\s*[A-G][#b]?m?\b/i.test(clean(e.innerText).trim()) && e.innerText.length < 40);
+      const m = el && clean(el.innerText).match(/Tom:\s*([A-G][#b]?m?)\b/i);
+      if (m) tom = m[1];
+    }
+    let pres = [...document.querySelectorAll('.cifra_cnt pre')];
+    if (!pres.length) {
+      const all = [...document.querySelectorAll('pre')].filter(p => p.innerText.trim());
+      const big = all.sort((a, b) => b.innerText.length - a.innerText.length)[0];
+      pres = big?.parentElement ? [...big.parentElement.querySelectorAll('pre')] : (big ? [big] : []);
+    }
+    const conteudo = clean(pres.map(p => p.innerText).join('\n\n')).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim();
     if (!titulo || !conteudo) { alert('Abra uma cifra primeiro!'); return; }
     const nz = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const msg = m => {
